@@ -1,0 +1,88 @@
+import inspect
+
+import darts.models as M
+
+
+def _trainer_kwargs(use_gpu):
+    """pl_trainer_kwargs for torch models, for gpu if available"""
+    if not use_gpu:
+        return {"accelerator": "cpu", "enable_progress_bar": False}
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            # use Tensor Cores on the GPU (small precision trade-off for speed)
+            torch.set_float32_matmul_precision("high")
+            return {"accelerator": "gpu", "devices": 1, "enable_progress_bar": False}
+    except Exception:
+        pass
+    print("  [info] GPU requested but not available -> using CPU")
+    return {"accelerator": "cpu", "enable_progress_bar": False}
+
+
+def _accepts(cls, param):
+    """check if a darts model class has a specific param"""
+    return param in inspect.signature(cls.__init__).parameters
+
+
+def build_models(model_names, methods_cfg, n_epochs, seed, use_gpu, out_len):
+    """Return a list of (name, model, kind, opts) tuples from method_config entries"""
+    trainer_kwargs = _trainer_kwargs(use_gpu) # use gpu
+    models = []
+    seen = set()
+
+    for name in model_names:
+        # exit check
+        if not isinstance(name, str):
+            print(f"  [skip] model entry must be a name string, got: {name!r}")
+            continue
+        # dup check
+        if name in seen:
+            print(f"  [skip] {name}: listed more than once")
+            continue
+        seen.add(name)
+
+        if name not in methods_cfg:
+            print(f"  [skip] {name}: no entry in methods_config.yaml")
+            continue
+        
+        # match method_config specs
+        spec = methods_cfg[name]
+        cls = getattr(M, spec["class"], None) # lookup the model class in darts
+        if cls is None:
+            print(f"  [skip] {name}: class {spec['class']} not in darts")
+            continue
+
+        kind = spec["kind"]
+        params = dict(spec.get("params") or {})
+        opts = {} # runtime (non-constructor) options carried to backtest
+
+        # handling per kind
+        if kind == "naive":
+            pass
+        elif kind == "statistical":
+            pass
+        elif kind == "neural":
+            params.setdefault("n_epochs", n_epochs)
+            params.setdefault("random_state", seed)
+            params.setdefault("pl_trainer_kwargs", trainer_kwargs)
+            # output_chunk_length only for certain models
+            if _accepts(cls, "output_chunk_length"):
+                params.setdefault("output_chunk_length", out_len)
+        elif kind == "foundation":
+            params.setdefault("pl_trainer_kwargs", trainer_kwargs)
+            params.setdefault("output_chunk_length", out_len)
+            
+            # fit params for later
+            opts["fit_epochs"] = params.pop("fit_epochs", 0)
+            opts["finetune_frac"] = params.pop("finetune_frac", None)
+        else:
+            print(f"  [skip] {name}: unknown kind '{kind}'")
+            continue
+
+        try:
+            models.append((name, cls(**params), kind, opts))
+        except Exception as e:
+            print(f"  [skip] could not build {name}: {e}")
+
+    return models

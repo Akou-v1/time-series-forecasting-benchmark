@@ -1,0 +1,95 @@
+NaiveSeasonal:
+  class: NaiveSeasonal
+  kind: naive
+  params:
+    K: 1
+
+NaiveMean:
+  class: NaiveMean
+  kind: naive
+  params: {}
+
+NaiveDrift:
+  class: NaiveDrift
+  kind: naive
+  params: {}
+
+ExponentialSmoothing:
+  class: ExponentialSmoothing
+  kind: statistical
+  params: {}
+
+ARIMA:
+  class: ARIMA
+  kind: statistical
+  params:
+    p: 12 # AR order
+    d: 1 # differencing order
+    q: 0 # MA order
+
+AutoARIMA:
+  class: AutoARIMA
+  kind: statistical
+  params: {}
+
+Theta:
+  class: Theta
+  kind: statistical
+  params:
+    theta: 2
+
+LSTM:
+  class: RNNModel
+  kind: neural
+  params:
+    model: LSTM
+    input_chunk_length: 50 # context
+    training_length: 60 # seq len in training 
+    hidden_dim: 25
+    n_rnn_layers: 1
+    dropout: 0.0
+    batch_size: 32
+
+NBEATS:
+  class: NBEATSModel
+  kind: neural
+  params:
+    input_chunk_length: 50 # context 
+    num_stacks: 30 
+    num_blocks: 1 
+    num_layers:  
+    layer_widths: 256
+    batch_size: 32
+
+
+Chronos2_zeroshot:
+  class: Chronos2Model
+  kind: foundation
+  params:
+    input_chunk_length: 50
+    fit_epochs: 0 # zero-shot
+
+Chronos2_fewshot:
+  class: Chronos2Model
+  kind: foundation
+  params:
+    input_chunk_length: 50
+    enable_finetuning: true # unfreeze the weights
+    fit_epochs: 5 # finetune on  target series
+    finetune_frac: 0.1 # finetune fraction
+
+TimesFM2p5_zeroshot:
+  class: TimesFM2p5Model
+  kind: foundation
+  params:
+    input_chunk_length: 50
+    fit_epochs: 0 # zero-shot
+
+TimesFM2p5_fewshot:
+  class: TimesFM2p5Model
+  kind: foundation
+  params:
+    input_chunk_length: 50
+    enable_finetuning: true # unfreeze the weights
+    fit_epochs: 5 # finetune on  target series
+    finetune_frac: 0.1 # finetune fraction

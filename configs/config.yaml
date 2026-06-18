@@ -1,0 +1,34 @@
+run_name: test
+data_dir: data/quick_test
+seed: 1
+split: 0.8
+horizons: [10]
+
+use_gpu: true
+n_epochs: 30
+
+models:
+  - NaiveSeasonal
+  - NaiveMean
+  - NaiveDrift
+  - ExponentialSmoothing
+  - ARIMA
+  - AutoARIMA
+  - Theta
+  - LSTM
+  - NBEATS
+  - Chronos2_zeroshot
+  - Chronos2_fewshot
+  - TimesFM2p5_zeroshot
+  - TimesFM2p5_fewshot
+
+datasets:
+  electricity:
+    file: electricity.csv
+  sales:
+    file: car_sales.csv
+  maritime:
+    file: maritime.csv
+    header: false
+    columns: [4] # speed 
+    limit: 1000
