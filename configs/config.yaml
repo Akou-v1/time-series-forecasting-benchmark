@@ -1,5 +1,5 @@
 run_name: test
-data_dir: data/quick_test
+data_dir: data/synthetic
 seed: 1
 split: 0.8
 horizons: [10]
@@ -21,6 +21,7 @@ models:
   - Chronos2_fewshot
   - TimesFM2p5_zeroshot
   - TimesFM2p5_fewshot
+  - LocalLinearTrend
 
 datasets:
   electricity:
@@ -32,3 +33,9 @@ datasets:
     header: false
     columns: [4] # speed 
     limit: 1000
+  sin:
+    file: sin.csv
+  sin_trend:
+    file: sin_trend.csv
+  triangle:
+    file: triangle.csv

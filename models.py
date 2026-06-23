@@ -2,6 +2,8 @@ import inspect
 
 import darts.models as M
 
+from custom_models import REGISTRY as CUSTOM_MODELS
+
 
 def _trainer_kwargs(use_gpu):
     """pl_trainer_kwargs for torch models, for gpu if available"""
@@ -48,9 +50,10 @@ def build_models(model_names, methods_cfg, n_epochs, seed, use_gpu, out_len):
         
         # match method_config specs
         spec = methods_cfg[name]
-        cls = getattr(M, spec["class"], None) # lookup the model class in darts
+        # find cls either in darts lib or in my custom models
+        cls = CUSTOM_MODELS.get(spec["class"]) or getattr(M, spec["class"], None)
         if cls is None:
-            print(f"  [skip] {name}: class {spec['class']} not in darts")
+            print(f"  [skip] {name}: class {spec['class']} not found (custom registry or darts)")
             continue
 
         kind = spec["kind"]

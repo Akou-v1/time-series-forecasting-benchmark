@@ -93,3 +93,10 @@ TimesFM2p5_fewshot:
     enable_finetuning: true # unfreeze the weights
     fit_epochs: 5 # finetune on  target series
     finetune_frac: 0.1 # finetune fraction
+
+# custom model test
+LocalLinearTrend:
+  class: LocalLinearTrend
+  kind: statistical
+  params:
+    window: 100
