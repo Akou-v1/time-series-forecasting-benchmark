@@ -3,7 +3,7 @@ import numpy as np
 from darts.models.forecasting.forecasting_model import LocalForecastingModel
 
 
-class LocalLinearTrend(LocalForecastingModel):
+class CustomModel(LocalForecastingModel):
     def __init__(self, window=100, value=100):
         super().__init__()
         self.window = window
@@ -28,5 +28,5 @@ class LocalLinearTrend(LocalForecastingModel):
 
 
 REGISTRY = {
-    "LocalLinearTrend": LocalLinearTrend,
+    "LocalLinearTrend": CustomModel,
 }

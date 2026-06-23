@@ -95,8 +95,8 @@ TimesFM2p5_fewshot:
     finetune_frac: 0.1 # finetune fraction
 
 # custom model test
-LocalLinearTrend:
-  class: LocalLinearTrend
+CustomModel:
+  class: CustomModel
   kind: statistical
   params:
     window: 100

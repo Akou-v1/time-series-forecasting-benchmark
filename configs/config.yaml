@@ -21,7 +21,7 @@ models:
   - Chronos2_fewshot
   - TimesFM2p5_zeroshot
   - TimesFM2p5_fewshot
-  - LocalLinearTrend
+  - CustomModel
 
 datasets:
   electricity:
