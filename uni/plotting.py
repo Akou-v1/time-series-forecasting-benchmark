@@ -5,8 +5,6 @@ import matplotlib
 matplotlib.use("Agg") # save files
 import matplotlib.pyplot as plt
 
-from darts import concatenate
-
 FORECAST_COLOR = "C1"
 
 def _zoomed_actual(series, split):
@@ -20,11 +18,15 @@ def plot_point(plots_dir, ds_name, m_name, series, fc, split):
     out_dir = os.path.join(plots_dir, "h_point", ds_name)
     os.makedirs(out_dir, exist_ok=True)
 
-    pred = concatenate([f[-1:] for f in fc])  # one point per window -> a line
+    # one point (the h=H step) per window -> a line. Collect raw (time, value)
+    # points instead of concatenating: with stride>1 the points aren't contiguous,
+    # which a TimeSeries can't represent.
+    times = [int(f.time_index[-1]) for f in fc]
+    vals = [float(f.values()[-1, 0]) for f in fc]
 
     plt.figure(figsize=(11, 4))
     _zoomed_actual(series, split).plot(label="actual")
-    pred.plot(label=f"{m_name} forecast", color=FORECAST_COLOR)
+    plt.plot(times, vals, color=FORECAST_COLOR, label=f"{m_name} forecast")
     plt.title(f"{ds_name} -- {m_name} (h_point)")
     plt.legend(loc="best", fontsize="small")
     plt.tight_layout()
@@ -45,8 +47,11 @@ def plot_full(plots_dir, ds_name, m_name, series, fc, split):
     out_dir = os.path.join(plots_dir, "h_full", ds_name)
     os.makedirs(out_dir, exist_ok=True)
 
-    h = len(fc[0])  # horizon -> step so the chosen windows don't overlap
-    chosen = fc[::h]
+    h = len(fc[0])  # forecast horizon
+    # space drawn segments ~back-to-back regardless of backtest stride:
+    # consecutive windows are `win_step` apart in time, so step every h/win_step windows.
+    win_step = int(fc[1].start_time() - fc[0].start_time()) if len(fc) > 1 else 1
+    chosen = fc[:: max(1, round(h / win_step))]
 
     plt.figure(figsize=(11, 4))
     _zoomed_actual(series, split).plot(label="actual")

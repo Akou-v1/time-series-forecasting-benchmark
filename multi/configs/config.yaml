@@ -1,0 +1,28 @@
+run_name: test
+data_dir: ../data   # resolved relative to this track's dir (multi/)
+seed: 1
+split: 0.8
+stride: 10   # backtest window step (1 = every point; larger = fewer, faster windows)
+horizons: [10]
+
+use_gpu: true
+n_epochs: 30
+
+models:
+  - NaiveSeasonal
+  - NaiveMean
+  - NaiveDrift
+  - VARIMA
+  - KalmanForecaster
+  - TiDE
+  - Chronos2_zeroshot
+  - Chronos2_fewshot
+
+datasets:
+  maritime:
+    file: real1/maritime.csv
+    header: false
+    columns: [2, 3, 4, 5] # lon, lat, speed, course
+    limit: 1000
+  cosines:
+    file: synthetic_multi/cosines.csv

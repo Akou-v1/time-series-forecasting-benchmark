@@ -3,7 +3,7 @@ import os
 import numpy as np
 import pandas as pd
 
-OUT_DIR = "data/synthetic"
+OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "synthetic")
 N = 1000        # number of points
 PERIOD = 50     # cycle length
 AMPLITUDE = 1.0

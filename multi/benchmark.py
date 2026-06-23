@@ -16,19 +16,21 @@ from plotting import plot_point, plot_full
 
 warnings.filterwarnings("ignore")
 
+ROOT = os.path.dirname(os.path.abspath(__file__))
 
-# load config 
+
+# load config
 def load_config():
-    with open("configs/config.yaml") as f:
+    with open(os.path.join(ROOT, "configs/config.yaml")) as f:
         cfg = yaml.safe_load(f)
-    with open("configs/methods_config.yaml") as f:
+    with open(os.path.join(ROOT, "configs/methods_config.yaml")) as f:
         methods_cfg = yaml.safe_load(f)
     return cfg, methods_cfg
 
 
 # run folder mkdir
 def make_run_dir(name):
-    base = os.path.join("runs", name)
+    base = os.path.join(ROOT, "runs", name)
     run_dir, i = base, 1
     while os.path.exists(run_dir):
         run_dir, i = f"{base}_{i}", i + 1
@@ -58,6 +60,7 @@ def write_run_config(run_dir, name, cfg):
         "data_dir": cfg["data_dir"],
         "seed": cfg["seed"],
         "split": cfg["split"],
+        "stride": cfg.get("stride", 1),
         "horizons": cfg["horizons"],
         "use_gpu": cfg["use_gpu"],
         "n_epochs": cfg["n_epochs"],
@@ -68,7 +71,7 @@ def write_run_config(run_dir, name, cfg):
 
 
 # backtest
-def backtest(model, kind, series, split, horizon, opts):
+def backtest(model, kind, series, split, horizon, stride, opts):
     """Fit + historical_forecasts for each model kind (might be better to just have a per model config)"""
     if kind == "naive":
         # retrain each step
@@ -76,7 +79,7 @@ def backtest(model, kind, series, split, horizon, opts):
             series, 
             start=split, 
             forecast_horizon=horizon, 
-            stride=1,
+            stride=stride,
             last_points_only=False, 
             verbose=False,
         )
@@ -87,7 +90,7 @@ def backtest(model, kind, series, split, horizon, opts):
             series, 
             start=split, 
             forecast_horizon=horizon, 
-            stride=1,
+            stride=stride,
             last_points_only=False, 
             verbose=False,
         )
@@ -103,7 +106,7 @@ def backtest(model, kind, series, split, horizon, opts):
             scaled, 
             start=split, 
             forecast_horizon=horizon, 
-            stride=1,
+            stride=stride,
             retrain=False, 
             last_points_only=False, 
             verbose=False,
@@ -126,7 +129,7 @@ def backtest(model, kind, series, split, horizon, opts):
             series, 
             start=split, 
             forecast_horizon=horizon, 
-            stride=1,
+            stride=stride,
             retrain=False, 
             last_points_only=False, 
             verbose=False,
@@ -206,8 +209,9 @@ def main():
 
     # basic setup
     np.random.seed(cfg["seed"])
-    datasets = load_datasets(cfg["data_dir"], cfg["datasets"])
+    datasets = load_datasets(os.path.join(ROOT, cfg["data_dir"]), cfg["datasets"])
     horizons = cfg["horizons"]
+    stride = cfg.get("stride", 1)  # backtest window step (larger -> fewer, faster windows)
     plot_horizon = horizons[0]  # plotting horizon (set to first)
     plots_dir = os.path.join(run_dir, "plots")
 
@@ -229,38 +233,40 @@ def main():
         for m_name, model, kind, opts in models:
             for h in horizons:
                 try:
-                    # fit + predict handling for each model 
-                    fc = backtest(model, kind, series, cfg["split"], h, opts)
-
+                    # fit + predict handling for each model
+                    fc = backtest(model, kind, series, cfg["split"], h, stride, opts)
                     # score the predictions
                     m_mase, m_smape, m_rmse = score(series, fc)
-
-                    # append to results
-                    rows.append({
-                        "dataset": ds_name, 
-                        "model": m_name, 
-                        "horizon": h,
-                        "MASE": m_mase, 
-                        "sMAPE": m_smape, 
-                        "RMSE": m_rmse,
-                    })
-
-                    print(f"  {m_name:22s} h={h:<3d} MASE={m_mase:8.4f} sMAPE={m_smape:8.2f} RMSE={m_rmse:10.4f}")
-                    # plots
-                    if h == plot_horizon and fc:
-                        plot_point(plots_dir, ds_name, m_name, series, fc, cfg["split"])
-                        plot_full(plots_dir, ds_name, m_name, series, fc, cfg["split"])
-                
                 except Exception as e:
                     print(f"  {m_name:22s} h={h:<3d} FAILED: {e}")
                     rows.append({
-                        "dataset": ds_name, 
-                        "model": m_name, 
+                        "dataset": ds_name,
+                        "model": m_name,
                         "horizon": h,
-                        "MASE": np.nan, 
-                        "sMAPE": np.nan, 
+                        "MASE": np.nan,
+                        "sMAPE": np.nan,
                         "RMSE": np.nan,
                     })
+                    continue
+
+                # append to results (exactly one row per dataset/model/horizon)
+                rows.append({
+                    "dataset": ds_name,
+                    "model": m_name,
+                    "horizon": h,
+                    "MASE": m_mase,
+                    "sMAPE": m_smape,
+                    "RMSE": m_rmse,
+                })
+                print(f"  {m_name:22s} h={h:<3d} MASE={m_mase:8.4f} sMAPE={m_smape:8.2f} RMSE={m_rmse:10.4f}")
+
+                # plots (a plotting failure must not drop the scored result)
+                if h == plot_horizon and fc:
+                    try:
+                        plot_point(plots_dir, ds_name, m_name, series, fc, cfg["split"])
+                        plot_full(plots_dir, ds_name, m_name, series, fc, cfg["split"])
+                    except Exception as e:
+                        print(f"  [plot skip] {m_name} h={h}: {e}")
 
     # results table (console + md)
     results = pd.DataFrame(rows)

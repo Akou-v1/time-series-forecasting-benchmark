@@ -1,0 +1,62 @@
+# Multivariate track -- all models must support multivariate series.
+
+# --- baselines (multivariate-capable) ---
+NaiveSeasonal:
+  class: NaiveSeasonal
+  kind: naive
+  params:
+    K: 1
+
+NaiveMean:
+  class: NaiveMean
+  kind: naive
+  params: {}
+
+NaiveDrift:
+  class: NaiveDrift
+  kind: naive
+  params: {}
+
+# --- statistical multivariate ---
+VARIMA:
+  class: VARIMA
+  kind: statistical
+  params:
+    p: 1 # AR order
+    d: 0 # differencing order
+    q: 0 # MA order
+    # trend left at darts default (None); range-indexed series only allow None or "c"
+
+KalmanForecaster:
+  class: KalmanForecaster
+  kind: statistical
+  params:
+    dim_x: 8 # latent state dim (>= n_components); filter identified via N4SID on fit
+
+# --- neural ---
+TiDE:
+  class: TiDEModel
+  kind: neural
+  params:
+    input_chunk_length: 50 # context
+    num_encoder_layers: 1
+    num_decoder_layers: 1
+    hidden_size: 64
+    batch_size: 32
+
+# --- foundation ---
+Chronos2_zeroshot:
+  class: Chronos2Model
+  kind: foundation
+  params:
+    input_chunk_length: 50
+    fit_epochs: 0 # zero-shot
+
+Chronos2_fewshot:
+  class: Chronos2Model
+  kind: foundation
+  params:
+    input_chunk_length: 50
+    enable_finetuning: true # unfreeze the weights
+    fit_epochs: 5 # finetune on target series
+    finetune_frac: 0.1 # finetune fraction
