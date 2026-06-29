@@ -1,0 +1,18 @@
+MASE:
+  fn: mase
+  needs_insample: true
+  params:
+    m: 1 # seasonality
+
+sMAPE:
+  fn: smape
+  params: {}
+
+RMSE:
+  fn: rmse
+  params: {}
+
+# custom metric test
+DummyMetric:
+  fn: DummyMetric
+  params: {}

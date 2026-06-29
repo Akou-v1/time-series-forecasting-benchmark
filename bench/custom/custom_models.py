@@ -22,11 +22,11 @@ class CustomModel(LocalForecastingModel):
 
     def predict(self, n, num_samples=1, verbose=None, show_warnings=True, random_state=None):
         super().predict(n, num_samples)
-        forecast = np.full((n, 1), self._mean, dtype=np.float32) # naive -> stupid 
+        forecast = np.full((n, 1), self._mean, dtype=np.float32) # naive -> stupid
         return self._build_forecast_series(forecast)
 
 
 
 REGISTRY = {
-    "LocalLinearTrend": CustomModel,
+    "CustomModel": CustomModel,
 }

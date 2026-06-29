@@ -1,3 +1,4 @@
+# Naive (baselines)
 NaiveSeasonal:
   class: NaiveSeasonal
   kind: naive
@@ -14,6 +15,7 @@ NaiveDrift:
   kind: naive
   params: {}
 
+# Statistical (uni)
 ExponentialSmoothing:
   class: ExponentialSmoothing
   kind: statistical
@@ -38,13 +40,29 @@ Theta:
   params:
     theta: 2
 
+# Statistical (multi)
+VARIMA:
+  class: VARIMA
+  kind: statistical
+  params:
+    p: 1 # AR order
+    d: 0 # differencing order
+    q: 0 # MA order
+
+KalmanForecaster:
+  class: KalmanForecaster
+  kind: statistical
+  params:
+    dim_x: 8 # latent state dim
+
+# Neural
 LSTM:
   class: RNNModel
   kind: neural
   params:
     model: LSTM
     input_chunk_length: 50 # context
-    training_length: 60 # seq len in training 
+    training_length: 60 # seq len in training
     hidden_dim: 25
     n_rnn_layers: 1
     dropout: 0.0
@@ -54,14 +72,24 @@ NBEATS:
   class: NBEATSModel
   kind: neural
   params:
-    input_chunk_length: 50 # context 
-    num_stacks: 30 
-    num_blocks: 1 
-    num_layers:  
+    input_chunk_length: 50 # context
+    num_stacks: 30
+    num_blocks: 1
+    num_layers:
     layer_widths: 256
     batch_size: 32
 
+TiDE:
+  class: TiDEModel
+  kind: neural
+  params:
+    input_chunk_length: 50 # context
+    num_encoder_layers: 1
+    num_decoder_layers: 1
+    hidden_size: 64
+    batch_size: 32
 
+# Foundational 
 Chronos2_zeroshot:
   class: Chronos2Model
   kind: foundation
@@ -75,7 +103,7 @@ Chronos2_fewshot:
   params:
     input_chunk_length: 50
     enable_finetuning: true # unfreeze the weights
-    fit_epochs: 5 # finetune on  target series
+    fit_epochs: 5 # finetune on target series
     finetune_frac: 0.1 # finetune fraction
 
 TimesFM2p5_zeroshot:
@@ -91,7 +119,7 @@ TimesFM2p5_fewshot:
   params:
     input_chunk_length: 50
     enable_finetuning: true # unfreeze the weights
-    fit_epochs: 5 # finetune on  target series
+    fit_epochs: 5 # finetune on target series
     finetune_frac: 0.1 # finetune fraction
 
 # custom model test

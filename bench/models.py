@@ -1,8 +1,10 @@
+import hashlib
 import inspect
+import json
 
 import darts.models as M
 
-from custom_models import REGISTRY as CUSTOM_MODELS
+from custom.custom_models import REGISTRY as CUSTOM_MODELS
 
 
 def _trainer_kwargs(use_gpu):
@@ -18,7 +20,7 @@ def _trainer_kwargs(use_gpu):
             return {"accelerator": "gpu", "devices": 1, "enable_progress_bar": False}
     except Exception:
         pass
-    print("  [info] GPU requested but not available -> using CPU")
+    print("[info] GPU requested but not available -> using CPU")
     return {"accelerator": "cpu", "enable_progress_bar": False}
 
 
@@ -36,29 +38,36 @@ def build_models(model_names, methods_cfg, n_epochs, seed, use_gpu, out_len):
     for name in model_names:
         # exit check
         if not isinstance(name, str):
-            print(f"  [skip] model entry must be a name string, got: {name!r}")
+            print(f"[skip] model entry must be a name string, got: {name!r}")
             continue
         # dup check
         if name in seen:
-            print(f"  [skip] {name}: listed more than once")
+            print(f"[skip] {name}: listed more than once")
             continue
         seen.add(name)
 
         if name not in methods_cfg:
-            print(f"  [skip] {name}: no entry in methods_config.yaml")
+            print(f"[skip] {name}: no entry in methods_config.yaml")
             continue
-        
+
         # match method_config specs
         spec = methods_cfg[name]
         # find cls either in darts lib or in my custom models
         cls = CUSTOM_MODELS.get(spec["class"]) or getattr(M, spec["class"], None)
         if cls is None:
-            print(f"  [skip] {name}: class {spec['class']} not found (custom registry or darts)")
+            print(f"[skip] {name}: class {spec['class']} not found (custom registry or darts)")
             continue
 
         kind = spec["kind"]
         params = dict(spec.get("params") or {})
-        opts = {} # runtime (non-constructor) options carried to backtest
+
+        # options carried in backtest
+        opts = {} 
+        opts["class"] = spec["class"]
+        opts["params"] = dict(spec.get("params") or {})
+        opts["params_hash"] = hashlib.sha1(
+            json.dumps(opts["params"], sort_keys=True).encode()
+        ).hexdigest()[:8]
 
         # handling per kind
         if kind == "naive":
@@ -75,17 +84,22 @@ def build_models(model_names, methods_cfg, n_epochs, seed, use_gpu, out_len):
         elif kind == "foundation":
             params.setdefault("pl_trainer_kwargs", trainer_kwargs)
             params.setdefault("output_chunk_length", out_len)
-            
+
             # fit params for later
             opts["fit_epochs"] = params.pop("fit_epochs", 0)
             opts["finetune_frac"] = params.pop("finetune_frac", None)
         else:
-            print(f"  [skip] {name}: unknown kind '{kind}'")
+            print(f"[skip] {name}: unknown kind '{kind}'")
             continue
 
         try:
-            models.append((name, cls(**params), kind, opts))
+            model = cls(**params)
         except Exception as e:
-            print(f"  [skip] could not build {name}: {e}")
+            continue
+
+        # get these options from the model (after build)
+        opts["supports_mv"] = model.supports_multivariate
+        opts["per_component"] = spec.get("per_component") # None -> auto-detect from supports_mv
+        models.append((name, model, kind, opts))
 
     return models
