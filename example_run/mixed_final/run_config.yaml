@@ -1,0 +1,34 @@
+run_name: mixed_final
+timestamp: '2026-06-30T13:49:14'
+data_dir: ../data
+seed: 1
+split: 0.8
+stride: 8
+horizons:
+- 10
+use_gpu: true
+n_epochs: 30
+models:
+- NaiveSeasonal
+- NaiveMean
+- NaiveDrift
+- VARIMA
+- KalmanForecaster
+- LSTM
+- TiDE
+- Chronos2_zeroshot
+- Chronos2_fewshot
+- TimesFM2p5_zeroshot
+- TimesFM2p5_fewshot
+- MajorityClass
+- SeasonalClass
+- FirstOrderMarkov
+metrics:
+- MASE
+- sMAPE
+- accuracy
+- F1
+- F1w
+- F1iw
+table_scripts:
+- mixed_table.py
