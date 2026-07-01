@@ -11,12 +11,17 @@ n_epochs: 30
 metrics:
   - MASE
   - sMAPE
-  - RMSE
+  - accuracy
+  - F1
+  - F1w
+  - F1iw
 
 # in table_scripts/{name}
 table_scripts:
-  - basic_table.py
+  - mixed_table.py
 
+# full model set (numeric models embed categoricals via one-hot; categorical baselines
+# consume codes). neural/foundation/statistical-mv all included.
 models:
   - NaiveSeasonal
   - NaiveMean
@@ -29,16 +34,39 @@ models:
   - Chronos2_fewshot
   - TimesFM2p5_zeroshot
   - TimesFM2p5_fewshot
+  - MajorityClass
+  - SeasonalClass
+  - FirstOrderMarkov
 
 datasets:
-  electricity:
-    file: real1/electricity.csv
-  sales:
-    file: real1/car_sales.csv
-  maritime:
-    file: real1/maritime.csv
-    header: false
-    columns: [2, 3, 4, 5] # lon, lat, speed, course
-    limit: 1000
-  cosines:
-    file: synthetic_multi/cosines.csv
+  # mixed-type datasets only (declared column types). source provenance in data/real_mixed/*_source.txt
+  # numeric-only datasets (electricity/sales/maritime/cosines) intentionally omitted from active run.
+  metro:
+    file: real_mixed/metro.csv
+    time: date_time
+    columns:
+      traffic_volume: num
+      temp: num
+      weather_main: cat
+      weather_description: cat
+    targets: [traffic_volume, temp, weather_main, weather_description]
+  bike:
+    file: real_mixed/bike.csv
+    time: date
+    columns:
+      count: num
+      temp: num
+      season: cat
+      weather: cat
+      workingday: cat
+    targets: [count, temp, season, weather, workingday]
+  seoul:
+    file: real_mixed/seoul_bike.csv
+    time: date
+    columns:
+      count: num
+      temp: num
+      seasons: cat
+      holiday: cat
+      functioning: cat
+    targets: [count, temp, seasons, holiday, functioning]

@@ -31,9 +31,10 @@ def build_metrics(metric_names, metrics_cfg):
             print(f"[skip] {name}: fn {spec['fn']} not found (custom registry or darts.metrics)")
             continue
 
-        # flag for scaled metrics (MASE etc.) need the in-sample series
-        needs_insample = bool(spec.get("needs_insample", False))
+        needs_insample = bool(spec.get("needs_insample", False)) # flag for insampling 
+        applies_to = spec.get("applies_to", "numeric") # numeric | categorical
+        direction = spec.get("direction", "min") # min | max (which dir is the best for metric)
         params = dict(spec.get("params") or {})
-        specs.append((name, fn, needs_insample, params))
+        specs.append((name, fn, applies_to, needs_insample, direction, params))
 
     return specs

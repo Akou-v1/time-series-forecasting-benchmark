@@ -72,6 +72,8 @@ def build_models(model_names, methods_cfg, n_epochs, seed, use_gpu, out_len):
         # handling per kind
         if kind == "naive":
             pass
+        elif kind == "categorical":
+            pass
         elif kind == "statistical":
             pass
         elif kind == "neural":

@@ -122,6 +122,23 @@ TimesFM2p5_fewshot:
     fit_epochs: 5 # finetune on target series
     finetune_frac: 0.1 # finetune fraction
 
+# Categorical baselines (kind: categorical -> consume integer codes, no embedding)
+MajorityClass:
+  class: MajorityClass
+  kind: categorical
+  params: {}
+
+SeasonalClass:
+  class: SeasonalClass
+  kind: categorical
+  params:
+    K: 24 # daily seasonality (hourly data)
+
+FirstOrderMarkov:
+  class: FirstOrderMarkov
+  kind: categorical
+  params: {}
+
 # custom model test
 CustomModel:
   class: CustomModel

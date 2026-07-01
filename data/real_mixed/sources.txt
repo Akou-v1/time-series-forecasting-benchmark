@@ -1,0 +1,6 @@
+https://archive.ics.uci.edu/ml/datasets/Metro+Interstate+Traffic+Volume
+
+https://archive.ics.uci.edu/dataset/275/bike+sharing+dataset
+
+https://archive.ics.uci.edu/dataset/560/seoul+bike+sharing+demand
+

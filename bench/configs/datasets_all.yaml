@@ -1,0 +1,43 @@
+datasets:
+  electricity:
+    file: real1/electricity.csv
+  sales:
+    file: real1/car_sales.csv
+  maritime:
+    file: real1/maritime.csv
+    header: false
+    columns: [2, 3, 4, 5] # lon, lat, speed, course
+    limit: 1000
+  cosines:
+    file: synthetic_multi/cosines.csv
+    
+  # mixed-type datasets 
+  metro:
+    file: real_mixed/metro.csv
+    time: date_time
+    columns:
+      traffic_volume: num
+      temp: num
+      weather_main: cat
+      weather_description: cat
+    targets: [traffic_volume, temp, weather_main, weather_description]
+  bike:
+    file: real_mixed/bike.csv
+    time: date
+    columns:
+      count: num
+      temp: num
+      season: cat
+      weather: cat
+      workingday: cat
+    targets: [count, temp, season, weather, workingday]
+  seoul:
+    file: real_mixed/seoul_bike.csv
+    time: date
+    columns:
+      count: num
+      temp: num
+      seasons: cat
+      holiday: cat
+      functioning: cat
+    targets: [count, temp, seasons, holiday, functioning]
