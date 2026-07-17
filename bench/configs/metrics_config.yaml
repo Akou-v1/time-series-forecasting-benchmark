@@ -44,6 +44,12 @@ F1iw:
   direction: max
   params: {}
 
+MCC:
+  fn: mcc
+  applies_to: categorical
+  direction: max
+  params: {}
+
 # custom metric test
 DummyMetric:
   fn: DummyMetric

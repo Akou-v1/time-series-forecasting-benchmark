@@ -1,8 +1,10 @@
 import numpy as np
+import numpy.typing
 from darts.models.forecasting.forecasting_model import LocalForecastingModel
 
 
 class CustomModel(LocalForecastingModel):
+    # stupid model just adds 100 
     def __init__(self, window=100, value=100):
         super().__init__()
         self.window = window
@@ -25,7 +27,8 @@ class CustomModel(LocalForecastingModel):
         return self._build_forecast_series(forecast)
 
 
-# kind = categorical, baselines 
+# parent class for categorical baselines (simple, non-multi categorical solutions)
+# More categorical methods can be added here that are better for multivariate num + cat forecasting 
 class _CatBaseline(LocalForecastingModel):
     @property
     def supports_multivariate(self):
@@ -113,9 +116,65 @@ class FirstOrderMarkov(_CatBaseline):
         return self._build_forecast_series(forecast)
 
 
+# Demo Custom Models:
+
+# [numerical] + enc | [categorical] | [numerical] + no enc
+class Repeat_MV_Test(LocalForecastingModel):
+    """Repeat the last K rows for n steps"""
+    def __init__(self, K=1):
+        super().__init__()
+        self.K = K
+
+    @property
+    def supports_multivariate(self):
+        return True
+
+    def fit(self, series, verbose=None):
+        super().fit(series)
+        vals = series.values()
+        k = min(self.K, len(vals))
+        self._tail = vals[-k:]
+        return self
+
+    def predict(self, n, num_samples=1, verbose=None, show_warnings=True, random_state=None):
+        super().predict(n, num_samples)
+        k = len(self._tail)
+        out = np.array([self._tail[i % k] for i in range(n)], dtype=np.float32)
+        return self._build_forecast_series(out)
+
+
+# [numerical, categorical] mv test method
+class NumCat_MV_Test(LocalForecastingModel):
+    """
+    Find the training row closest to the last one (euclidean, all channels together)
+    and predict by just repeating the rows that followed it.
+    """
+    @property
+    def supports_multivariate(self):
+        return True
+
+    def fit(self, series, verbose=None):
+        super().fit(series)
+        self._vals = series.values()
+        return self
+
+    def predict(self, n, num_samples=1, verbose=None, show_warnings=True, random_state=None):
+        super().predict(n, num_samples)
+        v, last = self._vals, self._vals[-1]
+        if len(v) <= n: # too short -> just repeat the last row
+            out = np.tile(last, (n, 1))
+        else:
+            d = ((v[:-n] - last) ** 2).sum(axis=1) # distance of every older row to now
+            i = int(np.argmin(d)) # closest match
+            out = v[i + 1 : i + 1 + n] # the rest after match
+        return self._build_forecast_series(out.astype(np.float32))
+
+
 REGISTRY = {
     "CustomModel": CustomModel,
     "MajorityClass": MajorityClass,
     "SeasonalClass": SeasonalClass,
     "FirstOrderMarkov": FirstOrderMarkov,
+    "Repeat_MV_Test": Repeat_MV_Test,
+    "NumCat_MV_Test": NumCat_MV_Test,
 }

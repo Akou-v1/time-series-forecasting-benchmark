@@ -1,0 +1,55 @@
+# minimal fast run to check the pipeline works
+# python benchmark.py --config configs/simple_test_config.yaml
+run_name: simple_test
+data_dir: ../data
+seed: 1
+split: 0.8
+stride: 8
+horizons: [10]
+
+use_gpu: false
+n_epochs: 1
+
+metrics:
+  - MASE
+  - sMAPE
+  - accuracy
+  - F1
+  - MCC
+
+table_scripts:
+  - mixed_table.py
+  - horizons_table.py
+
+# in plotting_scripts/{name}
+plotting_scripts:
+  - plotting_mixed.py
+  - plotting_full.py
+
+models:
+  - NaiveSeasonal
+  - NaiveMean
+  - NaiveDrift
+  - TiDE
+  - Chronos2_zeroshot
+  - MajorityClass
+  - FirstOrderMarkov
+  - Num_MV_Test
+  - NumEnc_MV_Test
+  - Cat_MV_Test
+  - NumCat_MV_Test
+  - Hybrid_Naive_Markov
+
+datasets:
+  bike:
+    file: real_mixed/bike.csv
+    time: date
+    limit: 1000
+    columns:
+      count: num
+      temp: num
+      season: cat
+      weather: cat
+      workingday: cat
+    # temp/season/workingday stay in the series as context but are not scored
+    targets: [count, temp, season, weather]

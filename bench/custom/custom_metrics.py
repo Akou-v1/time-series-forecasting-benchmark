@@ -55,10 +55,32 @@ def inverse_weighted_f1(y_true, y_pred, **kwargs):
     return float(sum(f * w for f, w in weighted) / z) if z else float("nan")
 
 
+def mcc(y_true, y_pred, **kwargs):
+    """Matthews Correlation Coefficient (multiclass), in [-1, 1]"""
+    y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
+    if y_true.size == 0:
+        return float("nan")
+
+    s = y_true.size # total samples
+    c = (y_true == y_pred).sum() # correctly predicted
+
+    classes = np.unique(np.concatenate([y_true, y_pred]))
+    t = np.array([(y_true == k).sum() for k in classes]) # t_k: how often class k really occurs
+    p = np.array([(y_pred == k).sum() for k in classes]) # p_k: how often class k is predicted
+
+    numerator = c * s - (p * t).sum()
+    denominator = np.sqrt(float(s * s - (p * p).sum()) * float(s * s - (t * t).sum()))
+
+    if denominator == 0:
+        return 0.0 # undefined 
+    return float(numerator / denominator)
+
+
 REGISTRY = {
     "DummyMetric": dummy_metric,
     "accuracy": accuracy,
     "macro_f1": macro_f1,
     "weighted_f1": weighted_f1,
     "inverse_weighted_f1": inverse_weighted_f1,
+    "mcc": mcc,
 }

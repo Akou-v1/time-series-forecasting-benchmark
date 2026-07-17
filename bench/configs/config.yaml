@@ -1,5 +1,5 @@
 run_name: test
-data_dir: ../data # relative bench/
+data_dir: ../data 
 seed: 1
 split: 0.8
 stride: 8
@@ -15,19 +15,24 @@ metrics:
   - F1
   - F1w
   - F1iw
+  - MCC
 
 # in table_scripts/{name}
 table_scripts:
   - mixed_table.py
+  - horizons_table.py
 
-# full model set (numeric models embed categoricals via one-hot; categorical baselines
-# consume codes). neural/foundation/statistical-mv all included.
+# in plotting_scripts/{name}
+plotting_scripts:
+  - plotting_mixed.py
+  - plotting_full.py
+
 models:
   - NaiveSeasonal
   - NaiveMean
   - NaiveDrift
+  - Theta
   - VARIMA
-  - KalmanForecaster
   - LSTM
   - TiDE
   - Chronos2_zeroshot
@@ -37,36 +42,48 @@ models:
   - MajorityClass
   - SeasonalClass
   - FirstOrderMarkov
+  - Hybrid_LSTM_Markov
+  - Hybrid_Naive_Markov
 
 datasets:
-  # mixed-type datasets only (declared column types). source provenance in data/real_mixed/*_source.txt
-  # numeric-only datasets (electricity/sales/maritime/cosines) intentionally omitted from active run.
+  # mixed datasets (data/real_mixed)
   metro:
     file: real_mixed/metro.csv
     time: date_time
+    limit: 400
     columns:
       traffic_volume: num
       temp: num
       weather_main: cat
       weather_description: cat
     targets: [traffic_volume, temp, weather_main, weather_description]
+    evaluate: [traffic_volume, temp, weather_main, weather_description]
   bike:
     file: real_mixed/bike.csv
     time: date
+    limit: 400
     columns:
       count: num
       temp: num
       season: cat
       weather: cat
-      workingday: cat
-    targets: [count, temp, season, weather, workingday]
+    targets: [count, temp, season, weather]
+    evaluate: [count, temp, season, weather]
   seoul:
     file: real_mixed/seoul_bike.csv
     time: date
+    limit: 400
     columns:
       count: num
       temp: num
       seasons: cat
       holiday: cat
-      functioning: cat
-    targets: [count, temp, seasons, holiday, functioning]
+    targets: [count, temp, seasons, holiday]
+    evaluate: [count, temp, seasons, holiday]
+  maritime:
+    file: real1/maritime.csv
+    header: false
+    columns: [2, 3, 4, 5] # lon, lat, speed, course
+    limit: 400
+    targets: [2, 3, 4, 5]
+    evaluate: [2, 3, 4, 5]

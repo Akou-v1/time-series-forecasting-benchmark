@@ -29,6 +29,8 @@ def _table(sub):
 
 def build_md(df):
     df = df[df["status"] == "ok"].copy()
+    if "evaluated" in df.columns:
+        df = df[df["evaluated"]] # evaluate: [...] in the dataset spec picks these
     if df.empty:
         return "# Benchmark results\n\n(no successful runs)\n"
 

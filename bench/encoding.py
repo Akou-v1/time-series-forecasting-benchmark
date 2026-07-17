@@ -1,16 +1,18 @@
 import numpy as np
 from darts import TimeSeries
 
-# One-hot encoding (for now)
+# One-hot encoding (for now TODO)
 def encode(series, ts_metadata):
-    """Return (wide_series, groups). Categorical channels -> one-hot; numerics unchanged."""
+    """Return (wide_series, groups). Categorical channels -> one-hot | numerics unchanged"""
     vals = series.values()
     n = vals.shape[0]
     cols, names, groups = [], [], {}
 
     for t in ts_metadata.targets:
         if t.type == "num":
-            groups[t.name] = {"type": "num", "cols": [len(cols)], "classes": None}
+            groups[t.name] = {"type": "num", 
+                              "cols": [len(cols)], 
+                              "classes": None}
             cols.append(vals[:, t.channel])
             names.append(t.name)
         else:
@@ -23,7 +25,8 @@ def encode(series, ts_metadata):
             for k in range(K):
                 cols.append(onehot[:, k])
                 names.append(f"{t.name}={t.classes[k]}")
-            groups[t.name] = {"type": "cat", "cols": list(range(start, start + K)),
+            groups[t.name] = {"type": "cat", 
+                              "cols": list(range(start, start + K)),
                               "classes": t.classes}
 
     wide = np.stack(cols, axis=1)
