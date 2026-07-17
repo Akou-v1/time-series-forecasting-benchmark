@@ -1,18 +1,58 @@
+# numeric metrics: darts fns over (actual_TS, pred_TS[, insample])
 MASE:
   fn: mase
+  applies_to: numeric
+  direction: min
   needs_insample: true
   params:
     m: 1 # seasonality
 
 sMAPE:
   fn: smape
+  applies_to: numeric
+  direction: min
   params: {}
 
 RMSE:
   fn: rmse
+  applies_to: numeric
+  direction: min
+  params: {}
+
+# categorical metrics: custom fns over (y_true_codes, y_pred_codes); higher is better
+accuracy:
+  fn: accuracy
+  applies_to: categorical
+  direction: max
+  params: {}
+
+F1:
+  fn: macro_f1
+  applies_to: categorical
+  direction: max
+  params: {}
+
+F1w:
+  fn: weighted_f1
+  applies_to: categorical
+  direction: max
+  params: {}
+
+F1iw:
+  fn: inverse_weighted_f1
+  applies_to: categorical
+  direction: max
+  params: {}
+
+MCC:
+  fn: mcc
+  applies_to: categorical
+  direction: max
   params: {}
 
 # custom metric test
 DummyMetric:
   fn: DummyMetric
+  applies_to: numeric
+  direction: min
   params: {}

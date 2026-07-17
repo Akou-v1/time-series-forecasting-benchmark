@@ -1,5 +1,7 @@
 import argparse
+import copy
 import datetime
+import importlib
 import json
 import os
 import subprocess
@@ -12,12 +14,11 @@ import pandas as pd
 import yaml
 
 from darts import concatenate
-from darts.dataprocessing.transformers import Scaler
 
 from data_loading import load_datasets
+from encoding import encode
 from models import build_models
 from metrics import build_metrics
-from plotting import plot_point, plot_full
 
 warnings.filterwarnings("ignore")
 
@@ -25,18 +26,17 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
 # load configs
-def load_config():
-    with open(os.path.join(ROOT, "configs/config.yaml")) as f:
+def load_config(config_path, methods_path, metrics_path):
+    with open(config_path) as f:
         cfg = yaml.safe_load(f)
-    with open(os.path.join(ROOT, "configs/methods_config.yaml")) as f:
+    with open(methods_path) as f:
         methods_cfg = yaml.safe_load(f)
-    with open(os.path.join(ROOT, "configs/metrics_config.yaml")) as f:
+    with open(metrics_path) as f:
         metrics_cfg = yaml.safe_load(f)
     return cfg, methods_cfg, metrics_cfg
 
-
-# runs folder mkdir
 def make_run_dir(name):
+    """ makes folder {name}_{number if already exists} """
     base = os.path.join(ROOT, "runs", name)
     run_dir, i = base, 1
     while os.path.exists(run_dir):
@@ -44,152 +44,259 @@ def make_run_dir(name):
     os.makedirs(os.path.join(run_dir, "plots"))
     return run_dir
 
-def write_run_config(run_dir, name, cfg):
-    """System printed params for run"""
-    info = {
-        "run_name": name,
-        "timestamp": datetime.datetime.now().isoformat(timespec="seconds"),
-        "data_dir": cfg["data_dir"],
-        "seed": cfg["seed"],
-        "split": cfg["split"],
-        "stride": cfg.get("stride", 1),
-        "horizons": cfg["horizons"],
-        "use_gpu": cfg["use_gpu"],
-        "n_epochs": cfg["n_epochs"],
-        "models": cfg["models"],
-        "metrics": cfg["metrics"],
-        "table_scripts": cfg.get("table_scripts"),
-    }
+
+def write_run_config(run_dir, name, cfg, config_files):
+    """The full config as used, plus run name / time / config file paths"""
+    info = {**cfg,
+            "run_name": name,
+            "timestamp": datetime.datetime.now().isoformat(timespec="seconds"),
+            "config_files": config_files}
     with open(os.path.join(run_dir, "run_config.yaml"), "w") as f:
         yaml.safe_dump(info, f, sort_keys=False, default_flow_style=False)
 
+
 # backtest
-def _backtest_single(model, kind, series, split, horizon, stride, opts):
-    """Fit + historical_forecasts for each model kind (might be better to just have a per model config)"""
-    if kind == "naive":
-        return model.historical_forecasts(
-            series,
-            start=split,
-            forecast_horizon=horizon,
-            stride=stride,
-            last_points_only=False,
-            verbose=False,
-        )
+def _forecast(model, series, split, horizon, stride, opts):
+    """Run the model's handler (see method_handlers.py), looping per component when no mv support"""
+    handler = opts["handler"]
 
-    elif kind == "statistical":
-        return model.historical_forecasts(
-            series,
-            start=split,
-            forecast_horizon=horizon,
-            stride=stride,
-            last_points_only=False,
-            verbose=False,
-        )
+    if opts.get("supports_mv", True) or series.n_components == 1:
+        return handler(model, series, split, horizon, stride, opts)
 
-    elif kind == "neural":
-        n = int(split * len(series))
-        train = series[:n]
-        # scale to [0, 1] (TODO - scaling assumption discussed) - maybe add some wiggle room on scaler +-20%
-        scaler = Scaler()
-        scaler.fit(train)
-        scaled = scaler.transform(series)
-        # train model (once) on the scaled training portion
-        model.fit(scaled[:n])
-
-        fc = model.historical_forecasts(
-            scaled,
-            start=split,
-            forecast_horizon=horizon,
-            stride=stride,
-            retrain=False,
-            last_points_only=False,
-            verbose=False,
-        )
-        # re-scale to original units
-        return [scaler.inverse_transform(f) for f in fc]
-
-    elif kind == "foundation":
-        # get options
-        epochs = opts.get("fit_epochs", 0)
-        if epochs > 0: # few-shot
-            frac = opts.get("finetune_frac") or split
-            # finetune the model for n points
-            n = int(frac * len(series))
-            model.fit(series[:n], epochs=epochs)
-        else: # zero-shot
-            # just use pretrained model (epochs = 0)
-            model.fit(series, epochs=0)
-        
-        return model.historical_forecasts(
-            series,
-            start=split,
-            forecast_horizon=horizon,
-            stride=stride,
-            retrain=False,
-            last_points_only=False,
-            verbose=False,
-        )
-    else:
-        raise ValueError(f"unknown kind: {kind}")
-
-
-def backtest(model, kind, series, split, horizon, stride, opts):
-    """Backtest, 1. multivariate 2. univariate per component"""
-
-    # per_component override wins; otherwise loop when the model can't do multivariate itself
-    per_comp = opts.get("per_component") # explicit per componet (even for mv_support ones)
-    if per_comp is not None:
-        needs_loop = per_comp
-    else:
-        needs_loop = not opts.get("supports_mv", True)
-
-    # 1. multivariate
-    if not (needs_loop and series.n_components > 1):
-        return _backtest_single(model, kind, series, split, horizon, stride, opts)
-
-    # 2. univariate per component
     per_component_fc = []
     for c in range(series.n_components):
         component = series.univariate_component(c)
-        component_fc = _backtest_single(model, kind, component, split, horizon, stride, opts)
-        per_component_fc.append(component_fc)
+        # fresh copy per component: train-once models must not carry weights
+        # from one component into the next (same reason models rebuild per horizon)
+        per_component_fc.append(handler(copy.deepcopy(model), component, split, horizon, stride, opts))
 
-    # recombine components into a multivariate series
     n_windows = len(per_component_fc[0])
-    merged_windows = []
+    merged = []
     for w in range(n_windows):
-        window_per_component = []
-        for c in range(series.n_components):
-            window_per_component.append(per_component_fc[c][w])
-        merged_windows.append(concatenate(window_per_component, axis="component"))
-    return merged_windows
+        merged.append(concatenate([per_component_fc[c][w] for c in range(series.n_components)], axis="component"))
+    return merged
 
 
-def score(series, fc, metric_specs):
-    """Average each metric over all windows"""
+def _channels(series, specs):
+    """Sub-series with just these targets' channels"""
+    parts = [series.univariate_component(t.channel) for t in specs]
+    return parts[0] if len(parts) == 1 else concatenate(parts, axis="component")
 
-    def metric_on_window(fn, forecast, needs_insample, params):
-        # helper that applies the metric function 
-        # some metrics (ex. MASE) need the history before the window
-        if needs_insample:
-            insample = series[: int(forecast.start_time())]  # series before this window
-            return float(fn(series, forecast, insample, **params))
-        return float(fn(series, forecast, **params))
+# backtest single for numeric and categorical
+def _backtest_numeric(model, bench_ts, split, horizon, stride, opts):
+    """Backtest on the numeric channels only (targets + context) -> (fc, groups, series)"""
+    num_specs = [t for t in bench_ts.ts_metadata.targets if t.type == "num"]
+    if not num_specs:
+        return None
+    series = _channels(bench_ts.series, num_specs)
+    fc = _forecast(model, series, split, horizon, stride, opts)
+    groups = {t.name: {"type": "num", "cols": [i], "classes": None}
+              for i, t in enumerate(num_specs)}
+    return fc, groups, series
 
-    # calculate value per window per metric
-    values_per_metric = {name: [] for name, *_ in metric_specs}
-    for forecast in fc:
-        for name, fn, needs_insample, params in metric_specs:
+
+def _backtest_categorical(model, bench_ts, split, horizon, stride, opts):
+    """Backtest on the categorical target channels as raw codes -> (fc, groups, series)"""
+    cat_specs = bench_ts.ts_metadata.categorical() # scored targets only
+    if not cat_specs:
+        return None
+    series = _channels(bench_ts.series, cat_specs)
+    fc = _forecast(model, series, split, horizon, stride, opts)
+    groups = {t.name: {"type": "catcode", "cols": [i], "classes": t.classes}
+              for i, t in enumerate(cat_specs)}
+    return fc, groups, series
+
+# backtest hybrid
+def _backtest_hybrid(bench_ts, split, horizon, stride, opts):
+    """
+    numeric channels -> numeric sub-model (_backtest_numeric),
+
+    categorical target channels (raw codes) -> categorical sub-model (_backtest_categorical),
+
+    (forecasts merged back into one series per window at the end)
+    """
+    num_model, _, num_opts = opts["components"]["numeric"]
+    cat_model, _, cat_opts = opts["components"]["categorical"]
+
+    num = _backtest_numeric(num_model, bench_ts, split, horizon, stride, num_opts)
+    cat = _backtest_categorical(cat_model, bench_ts, split, horizon, stride, cat_opts)
+    if num is None and cat is None:
+        return None
+    if cat is None:
+        return num
+    if num is None:
+        return cat
+
+    # stitch: cat group cols shift behind the numeric ones, windows merge per index
+    num_fc, num_groups, num_series = num
+    cat_fc, cat_groups, cat_series = cat
+    base = num_series.n_components
+
+    groups = dict(num_groups) # numeric cols stay
+    for name, g in cat_groups.items():
+        g = dict(g) # copy
+        g["cols"] = [c + base for c in g["cols"]]
+        groups[name] = g
+
+    merged = [concatenate([num_fc[w], cat_fc[w]], axis="component") for w in range(len(num_fc))]
+    
+    return merged, groups, concatenate([num_series, cat_series], axis="component")
+
+
+def backtest(model, kind, bench_ts, split, horizon, stride, opts):
+    ts_metadata = bench_ts.ts_metadata
+    supports = opts.get("type_supports", ["numerical"])
+
+    # 0. hybrid -> "special" backtesting
+    if kind == "hybrid":
+        return _backtest_hybrid(bench_ts, split, horizon, stride, opts)
+
+    # 1. [categorical] (raw integer code channels)
+    if "numerical" not in supports:
+        return _backtest_categorical(model, bench_ts, split, horizon, stride, opts)
+
+    # 2. [numerical, categorical]
+    if "categorical" in supports:
+        num_specs = [t for t in ts_metadata.targets if t.type == "num"] # targets + context
+        cat_specs = ts_metadata.categorical() # scored targets only
+        if not num_specs and not cat_specs:
+            return None
+
+        mixed_series = _channels(bench_ts.series, num_specs + cat_specs)
+        forecast = _forecast(model, mixed_series, split, horizon, stride, opts)
+        
+        # ex.
+        # "temp":    {"type": "num", "cols": [1], "classes": None},
+        # "weather": {"type": "cat", "cols": [2, 3, 4], "classes": ["clear","rain","snow"]},
+        # numerical
+        groups = {t.name: {"type": "num", 
+                           "cols": [i], 
+                           "classes": None} 
+                           for i, t in enumerate(num_specs)}
+        # categorical
+        for j, t in enumerate(cat_specs):
+            groups[t.name] = {"type": "catcode", 
+                              "cols": [len(num_specs) + j],
+                              "classes": t.classes
+                              }
+        return forecast, groups, mixed_series
+
+    # 3. [numerical] | encode_categorical: True
+    if opts.get("encode_categorical", True):
+        wide_series, groups = encode(bench_ts.series, ts_metadata)
+        forecast = _forecast(model, wide_series, split, horizon, stride, opts)
+        return forecast, groups, wide_series
+
+    # 4. [numerical] | encode_categorical: False
+    return _backtest_numeric(model, bench_ts, split, horizon, stride, opts)
+
+
+def _decode_codes(values, group):
+    """Decode one window's predicted/actual values for a categorical target -> int codes."""
+    if group["type"] == "cat": # one-hot block -> argmax
+        return np.argmax(values[:, group["cols"]], axis=1)
+    return np.rint(values[:, group["cols"][0]]).astype(int) # catcode -> round
+
+
+def score(fc, groups, actual, ts_metadata, metric_specs):
+    """Returns {(target, metric): value}
+    num: per-window darts metric averaged over windows
+    cat: predicted/actual codes pooled across all windows
+    """
+    results = {}
+    # only score role="target" columns ("extra" ones are context, still in groups)
+    scored = {t.name for t in ts_metadata.targets if t.role == "target"}
+    num_targets = [n for n, g in groups.items() if g["type"] == "num" and n in scored]
+    cat_targets = [n for n, g in groups.items() if g["type"] in ("cat", "catcode") and n in scored]
+
+    num_vals = {n: {} for n in num_targets}
+    cat_true = {n: [] for n in cat_targets}
+    cat_pred = {n: [] for n in cat_targets}
+
+    for w in fc:
+        wv = w.values()
+        av = actual.slice_intersect(w).values()
+        for n in cat_targets:
+            cat_pred[n].extend(_decode_codes(wv, groups[n]).tolist())
+            cat_true[n].extend(_decode_codes(av, groups[n]).tolist())
+        for n in num_targets:
+            col = groups[n]["cols"][0]
+            pred_ts = w.univariate_component(col)
+            actual_uni = actual.univariate_component(col)
+            for mname, fn, applies, needs_insample, direction, params in metric_specs:
+                if applies != "numeric":
+                    continue
+                try:
+                    if needs_insample:
+                        insample = actual_uni[: int(pred_ts.start_time())]
+                        val = float(fn(actual_uni, pred_ts, insample, **params))
+                    else:
+                        val = float(fn(actual_uni, pred_ts, **params))
+                except Exception:
+                    val = np.nan
+                num_vals[n].setdefault(mname, []).append(val)
+
+    for n in num_targets:
+        for mname, vals in num_vals[n].items():
+            results[(n, mname)] = float(np.nanmean(vals)) if vals else float("nan")
+
+    for n in cat_targets:
+        yt, yp = np.array(cat_true[n]), np.array(cat_pred[n])
+        for mname, fn, applies, needs_insample, direction, params in metric_specs:
+            if applies != "categorical":
+                continue
             try:
-                values_per_metric[name].append(metric_on_window(fn, forecast, needs_insample, params))
+                results[(n, mname)] = float(fn(yt, yp, **params))
             except Exception:
-                values_per_metric[name].append(np.nan)
+                results[(n, mname)] = float("nan")
+    return results
 
-    # average across windows (ignoring nans)
-    averaged = {}
-    for name, values in values_per_metric.items():
-        averaged[name] = float(np.nanmean(values)) if values else float("nan") # case for empty
-    return averaged
+
+def covered_pairs(type_supports, encode_categorical, ts_metadata, metric_specs):
+    """
+    (target, metric, target_type, direction) pairs a model produces.
+
+    Creates all the possible/applicable (column, metric) pairs - simplified
+    
+    ex.
+    LSTM  (type_supports=[numerical], encode_categorical=True) ->
+        [("count",   "MASE",     "numeric",     "min"),
+         ("temp",    "MASE",     "numeric",     "min"),
+         ("weather", "accuracy", "categorical", "max")]
+
+    FirstOrderMarkov  (type_supports=[categorical], encode_categorical=True) ->
+        [("weather", "accuracy", "categorical", "max")]
+
+    """
+    # define covers types based on options 
+    covers_num = "numerical" in type_supports
+    covers_cat = "categorical" in type_supports or (covers_num and encode_categorical)
+
+    pairs = []
+    # loop over metric, over target columns
+    for mname, fn, applies, needs_insample, direction, params in metric_specs:
+        if applies == "numeric" and not covers_num:
+            continue
+        if applies == "categorical" and not covers_cat:
+            continue
+        targets = ts_metadata.numeric() if applies == "numeric" else ts_metadata.categorical()
+        for t in targets:
+            ttype = "categorical" if t.type == "cat" else "numeric"
+            pairs.append((t.name, mname, ttype, direction))
+    return pairs
+
+
+def build_plot_scripts(names):
+    """plot() functions from plotting_scripts/{name} from table_scripts"""
+    fns = []
+    for fname in names or []:
+        mod_name = fname[:-3] if fname.endswith(".py") else fname
+        try:
+            mod = importlib.import_module(f"plotting_scripts.{mod_name}")
+            fns.append(mod.plot)
+        except Exception as e:
+            print(f"[plot skip] {fname}: {e}")
+    return fns
 
 
 def run_table_scripts(run_dir, scripts):
@@ -205,117 +312,155 @@ def run_table_scripts(run_dir, scripts):
             print(f"[table skip] {script}: failed ({e})")
 
 
-
 def main():
-    # parse args
     parser = argparse.ArgumentParser(description="Forecasting benchmark")
     parser.add_argument("--name", default=None, help="run name")
+    parser.add_argument("--config", default=os.path.join(ROOT, "configs/config.yaml"),
+                        help="run config yaml")
+    parser.add_argument("--methods_config", default=os.path.join(ROOT, "configs/methods_config.yaml"),
+                        help="methods config yaml")
+    parser.add_argument("--metrics_config", default=os.path.join(ROOT, "configs/metrics_config.yaml"),
+                        help="metrics config yaml")
     args = parser.parse_args()
 
-    # config read
-    cfg, methods_cfg, metrics_cfg = load_config()
+    cfg, methods_cfg, metrics_cfg = load_config(args.config, args.methods_config, args.metrics_config)
+    config_files = {
+        "config": os.path.abspath(args.config),
+        "methods_config": os.path.abspath(args.methods_config),
+        "metrics_config": os.path.abspath(args.metrics_config),
+    }
     name = args.name or cfg.get("run_name", "test")
     run_dir = make_run_dir(name)
-    write_run_config(run_dir, name, cfg)
+    write_run_config(run_dir, name, cfg, config_files)
     print(f"Run folder: {run_dir}")
 
-    # basic setup
     np.random.seed(cfg["seed"])
     datasets = load_datasets(os.path.join(ROOT, cfg["data_dir"]), cfg["datasets"])
     metric_specs = build_metrics(cfg["metrics"], metrics_cfg)
-    metric_names = [name for name, *_ in metric_specs] # drives result columns + tables
+    plot_scripts = build_plot_scripts(cfg.get("plotting_scripts"))
     horizons = cfg["horizons"]
-    stride = cfg.get("stride", 1) # backtest window step (larger -> fewer, faster windows)
-    plot_horizon = horizons[0] # plotting horizon (set to first)
-    plots_dir = os.path.join(run_dir, "plots")
+    stride = cfg.get("stride", 1)
+    plot_horizon = horizons[0] # plot only for the first horizon (TODO maybe change)
+    plots_dir = os.path.join(run_dir, "plots") 
 
     log_rows = []
-    # for dataset, for model, for horizon
-    for ds_name, series in datasets.items():
-        print(f"\n| dataset: {ds_name} (len={len(series)}) |")
+    for ds_name, bench_ts in datasets.items():
+        series = bench_ts.series
+        ts_metadata = bench_ts.ts_metadata
+        print(f"\n| dataset: {ds_name} (len={len(series)}, num={ts_metadata.n_num}, cat={ts_metadata.n_cat}) |")
 
-        # build models (for neural and foundational)
-        models = build_models(
-            cfg["models"],
-            methods_cfg,
-            cfg["n_epochs"],
-            cfg["seed"],
-            cfg["use_gpu"],
-            max(horizons), # uses max of horizons for output (which might not be totally "fair" for smaller horizon tests for certain models)
-        )
+        # models are rebuilt for every horizon (kinda wasteful on some models TODO)
+        for h in horizons:
+            models = build_models(cfg["models"],
+                                  methods_cfg,
+                                  cfg["n_epochs"],
+                                  cfg["seed"],
+                                  cfg["use_gpu"],
+                                  max(horizons) # put out_len as max(horizons) - could lead to some worse results for methods that have different values predicted at horizon k using out_len = k or h (where h > k)
+                                  )
 
-        for m_name, model, kind, opts in models:
-            # static row data
-            meta = {
-                "run_id": os.path.basename(run_dir),
-                "dataset": ds_name,
-                "n_components": series.n_components,
-                "n_series": len(series),
-                "model": m_name,
-                "model_class": opts.get("class", type(model).__name__),
-                "kind": kind,
-                "supports_mv": opts.get("supports_mv"),
-                "per_component": opts.get("per_component"),
-                "params": json.dumps(opts.get("params", {})),
-                "params_hash": opts.get("params_hash", ""),
-                "split": cfg["split"],
-            }
-            for h in horizons:
+            for m_name, model, kind, opts in models:
+                # get type vars
+                type_supports = opts.get("type_supports", ["numerical"])
+                encode_categorical = opts.get("encode_categorical", True)
+                
+                # get pairs 
+                pairs = covered_pairs(type_supports, encode_categorical, ts_metadata, metric_specs)
+                if not pairs:
+                    continue # model covers no target type on this dataset
+
+                meta = {
+                    "run_id": os.path.basename(run_dir),
+                    "dataset": ds_name,
+                    "n_num": ts_metadata.n_num,
+                    "n_cat": ts_metadata.n_cat,
+                    "n_series": len(series),
+                    "model": m_name,
+                    "model_class": opts.get("class", type(model).__name__),
+                    "kind": kind,
+                    "type_supports": "+".join(type_supports),
+                    "encode_categorical": opts.get("encode_categorical"),
+                    "handler_args": json.dumps(opts.get("handler_args", {})),
+                    "supports_mv": opts.get("supports_mv"),
+                    "params": json.dumps(opts.get("params", {})),
+                    "split": cfg["split"],
+                }
+
+                # Backtest Area 
                 t0 = time.perf_counter()
                 try:
-                    # fit + predict handling for each model
-                    fc = backtest(model, kind, series, cfg["split"], h, stride, opts)
-                    # score the predictions (one val per metric)
-                    metric_vals = score(series, fc, metric_specs)
+                    res = backtest(model, kind, bench_ts, cfg["split"], h, stride, opts)
+                    if res is None:
+                        continue
+                    fc, groups, actual = res
+                    metric_results = score(fc, groups, actual, ts_metadata, metric_specs)
                     seconds = time.perf_counter() - t0
                     status, error_msg, n_windows = "ok", "", len(fc)
                 except Exception as e:
                     seconds = time.perf_counter() - t0
-                    status, error_msg, n_windows, metric_vals = "failed", str(e), 0, None
+                    status, error_msg, n_windows, metric_results = "failed", str(e), 0, {}
                     print(f"  {m_name:22s} h={h:<3d} FAILED: {e}")
 
-                # add the dynamic row data 
-                # failed runs log every metric as NaN
                 row = {**meta,
                        "timestamp": datetime.datetime.now().isoformat(timespec="seconds"),
-                       "horizon": h, "n_windows": n_windows, "seconds": round(seconds, 3),
-                       "status": status, "error_msg": error_msg}
-                for n in metric_names:
-                    log_rows.append({**row, "metric": n,
-                                     "value": (metric_vals[n] if metric_vals else np.nan)})
+                       "horizon": h, 
+                       "n_windows": n_windows, ""
+                       "seconds": round(seconds, 3),
+                       "status": status, 
+                       "error_msg": error_msg}
+                
+                evaluated = {t.name for t in ts_metadata.targets if t.evaluate}
+
+                for tname, mname, ttype, direction in pairs:
+                    log_rows.append({**row, 
+                                     "target": tname, 
+                                     "target_type": ttype,
+                                     "metric": mname, 
+                                     "direction": direction,
+                                     "evaluated": tname in evaluated,
+                                     "value": metric_results.get((tname, mname), np.nan)})
 
                 if status == "ok":
-                    metric_str = "  ".join(f"{n}={metric_vals[n]:.4f}" for n in metric_names)
-                    print(f"  {m_name:22s} h={h:<3d} {metric_str}  ({seconds:.1f}s)")
+                    shown = "  ".join(
+                        f"{tn}/{mn}={metric_results.get((tn, mn), float('nan')):.3f}"
+                        for tn, mn, *_ in pairs[:4])
+                    print(f"  {m_name:22s} h={h:<3d} {shown}  ({seconds:.1f}s)")
 
-                    # plots
-                    if h == plot_horizon and fc:
-                        try:
-                            plot_point(plots_dir, ds_name, m_name, series, fc, cfg["split"])
-                            plot_full(plots_dir, ds_name, m_name, series, fc, cfg["split"])
-                        except Exception as e:
-                            print(f"[plot skip] {m_name} h={h}: {e}")
+                    # plots: every plotting script from the config, on the scored targets only
+                    if h == plot_horizon and fc and plot_scripts:
+                        target_names = {t.name for t in ts_metadata.targets if t.role == "target"}
+                        plot_groups = {n: g for n, g in groups.items() if n in target_names}
+                        for plot_fn in plot_scripts:
+                            try:
+                                plot_fn(plots_dir, ds_name, m_name, actual, fc, plot_groups, cfg["split"])
+                            except Exception as e:
+                                print(f"[plot skip] {m_name} h={h}: {e}")
 
-    # long run log headers
     log_columns = ["run_id", 
                    "timestamp", 
                    "dataset", 
-                   "n_components", 
-                   "n_series", 
-                   "model",
+                   "n_num", 
+                   "n_cat", 
+                   "n_series",
+                   "model", 
                    "model_class", 
                    "kind",
+                   "type_supports",
+                   "encode_categorical",
+                   "handler_args",
                    "supports_mv",
-                   "per_component",
                    "params",
-                   "params_hash", 
                    "split",
                    "horizon", 
                    "n_windows", 
                    "seconds", 
                    "status", 
-                   "error_msg", 
-                   "metric", 
+                   "error_msg",
+                   "target",
+                   "target_type",
+                   "metric",
+                   "direction",
+                   "evaluated",
                    "value"]
     results = pd.DataFrame(log_rows, columns=log_columns)
     results.to_csv(os.path.join(run_dir, "runs_log.csv"), index=False)

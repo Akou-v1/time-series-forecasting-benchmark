@@ -1,5 +1,5 @@
 run_name: test
-data_dir: ../data # relative bench/
+data_dir: ../data 
 seed: 1
 split: 0.8
 stride: 8
@@ -11,34 +11,79 @@ n_epochs: 30
 metrics:
   - MASE
   - sMAPE
-  - RMSE
+  - accuracy
+  - F1
+  - F1w
+  - F1iw
+  - MCC
 
 # in table_scripts/{name}
 table_scripts:
-  - basic_table.py
+  - mixed_table.py
+  - horizons_table.py
+
+# in plotting_scripts/{name}
+plotting_scripts:
+  - plotting_mixed.py
+  - plotting_full.py
 
 models:
   - NaiveSeasonal
   - NaiveMean
   - NaiveDrift
+  - Theta
   - VARIMA
-  - KalmanForecaster
   - LSTM
   - TiDE
   - Chronos2_zeroshot
   - Chronos2_fewshot
   - TimesFM2p5_zeroshot
   - TimesFM2p5_fewshot
+  - MajorityClass
+  - SeasonalClass
+  - FirstOrderMarkov
+  - Hybrid_LSTM_Markov
+  - Hybrid_Naive_Markov
 
 datasets:
-  electricity:
-    file: real1/electricity.csv
-  sales:
-    file: real1/car_sales.csv
+  # mixed datasets (data/real_mixed)
+  metro:
+    file: real_mixed/metro.csv
+    time: date_time
+    limit: 400
+    columns:
+      traffic_volume: num
+      temp: num
+      weather_main: cat
+      weather_description: cat
+    targets: [traffic_volume, temp, weather_main, weather_description]
+    evaluate: [traffic_volume, temp, weather_main, weather_description]
+  bike:
+    file: real_mixed/bike.csv
+    time: date
+    limit: 400
+    columns:
+      count: num
+      temp: num
+      season: cat
+      weather: cat
+    targets: [count, temp, season, weather]
+    evaluate: [count, temp, season, weather]
+  seoul:
+    file: real_mixed/seoul_bike.csv
+    time: date
+    limit: 400
+    columns:
+      count: num
+      temp: num
+      seasons: cat
+      holiday: cat
+    targets: [count, temp, seasons, holiday]
+    evaluate: [count, temp, seasons, holiday]
   maritime:
     file: real1/maritime.csv
     header: false
     columns: [2, 3, 4, 5] # lon, lat, speed, course
-    limit: 1000
-  cosines:
-    file: synthetic_multi/cosines.csv
+    limit: 400
+    targets: [2, 3, 4, 5]
+    evaluate: [2, 3, 4, 5]

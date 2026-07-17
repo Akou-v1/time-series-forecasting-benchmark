@@ -1,3 +1,6 @@
 __pycache__/
 .vscode/
 runs/
+datasets/
+probabilistic_test/
+data/demokritos

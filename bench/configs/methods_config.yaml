@@ -1,3 +1,17 @@
+# each entry: class (darts or custom registry), kind, params (constructor args only),
+# handler_args (settings read by the handler, e.g. fit_epochs for foundation models).
+# how a model is fit/backtested comes from method_handlers.py, picked in this order:
+#   handler: <fn name>  ->  handle_<class> if defined  ->  default for its kind
+# kinds: naive | statistical | categorical (refit per window), neural (scale+train once),
+#        foundation (zero/few-shot)
+# type_supports: which channel types the model natively takes (default: [numerical]).
+# encode_categorical (numerical-only models, default true): one-hot the cats into the
+#   input, or false to drop them. scoring follows what the model ends up forecasting:
+#   [numerical] + encode: true   -> one-hot input, scored on numeric + categorical
+#   [numerical] + encode: false  -> numeric input only, scored on numeric (e.g. VARIMA)
+#   [categorical]                -> integer codes, scored on categorical (e.g. Markov)
+#   [numerical, categorical]     -> numeric + raw code channels, scored on both
+
 # Naive (baselines)
 NaiveSeasonal:
   class: NaiveSeasonal
@@ -44,6 +58,8 @@ Theta:
 VARIMA:
   class: VARIMA
   kind: statistical
+  type_supports: [numerical]
+  encode_categorical: false # one-hot channels make its matrices singular
   params:
     p: 1 # AR order
     d: 0 # differencing order
@@ -89,38 +105,111 @@ TiDE:
     hidden_size: 64
     batch_size: 32
 
-# Foundational 
+# Foundational (handler_args go to the handler, params to the constructor)
 Chronos2_zeroshot:
   class: Chronos2Model
   kind: foundation
+  handler_args:
+    fit_epochs: 0 # zero-shot
   params:
     input_chunk_length: 50
-    fit_epochs: 0 # zero-shot
 
 Chronos2_fewshot:
   class: Chronos2Model
   kind: foundation
+  handler_args:
+    fit_epochs: 5 # finetune on target series
+    finetune_frac: 0.1 # finetune fraction
   params:
     input_chunk_length: 50
     enable_finetuning: true # unfreeze the weights
-    fit_epochs: 5 # finetune on target series
-    finetune_frac: 0.1 # finetune fraction
 
 TimesFM2p5_zeroshot:
   class: TimesFM2p5Model
   kind: foundation
+  handler_args:
+    fit_epochs: 0 # zero-shot
   params:
     input_chunk_length: 50
-    fit_epochs: 0 # zero-shot
 
 TimesFM2p5_fewshot:
   class: TimesFM2p5Model
   kind: foundation
+  handler_args:
+    fit_epochs: 5 # finetune on target series
+    finetune_frac: 0.1 # finetune fraction
   params:
     input_chunk_length: 50
     enable_finetuning: true # unfreeze the weights
-    fit_epochs: 5 # finetune on target series
-    finetune_frac: 0.1 # finetune fraction
+
+# Categorical baselines (consume integer codes, no embedding)
+MajorityClass:
+  class: MajorityClass
+  kind: categorical
+  type_supports: [categorical]
+  params: {}
+
+SeasonalClass:
+  class: SeasonalClass
+  kind: categorical
+  type_supports: [categorical]
+  params:
+    K: 24 # daily seasonality (hourly data)
+
+FirstOrderMarkov:
+  class: FirstOrderMarkov
+  kind: categorical
+  type_supports: [categorical]
+  params: {}
+
+# --- type_supports demos: one per input view ------------------------------
+# Num/NumEnc/Cat are the SAME trivial repeat-last-row model (Repeat_MV_Test),
+# only the declared view changes. NumCat is its own model (nearest history row).
+
+# numeric channels only (handler: handle_Repeat_MV_Test, found by class name)
+Num_MV_Test:
+  class: Repeat_MV_Test
+  type_supports: [numerical]
+  encode_categorical: false
+  params:
+    K: 1 # repeat the last K rows
+
+# numeric channels + one-hot encoded cats (the default view)
+NumEnc_MV_Test:
+  class: Repeat_MV_Test
+  type_supports: [numerical]
+  encode_categorical: true
+  params:
+    K: 1
+
+# categorical target channels as raw codes
+Cat_MV_Test:
+  class: Repeat_MV_Test
+  type_supports: [categorical]
+  params:
+    K: 1
+
+# native mixed: numeric channels + raw cat codes in one series, one model.
+# no kind: - its handler is handle_NumCat_MV_Test (found by class name)
+NumCat_MV_Test:
+  class: NumCat_MV_Test
+  type_supports: [numerical, categorical]
+  params: {}
+
+# Hybrid (hybrid: true): numeric channels go to components.numeric, categorical
+# channels (raw integer codes) to components.categorical, forecasts merged.
+# components reference other entries in this file (no nested hybrids).
+Hybrid_LSTM_Markov:
+  hybrid: true
+  components:
+    numeric: LSTM
+    categorical: FirstOrderMarkov
+
+Hybrid_Naive_Markov:
+  hybrid: true
+  components:
+    numeric: NaiveDrift
+    categorical: FirstOrderMarkov
 
 # custom model test
 CustomModel:

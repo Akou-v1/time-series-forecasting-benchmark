@@ -1,0 +1,148 @@
+run_name: demokritos
+data_dir: ../data
+seed: 1
+split: 0.8
+stride: 5
+horizons: [10]
+
+use_gpu: true
+n_epochs: 30
+
+metrics:
+  - MASE
+  - sMAPE
+  - accuracy
+  - F1
+  - F1w
+  - F1iw
+  - MCC
+
+table_scripts:
+  - mixed_table.py
+  - horizons_table.py
+
+# in plotting_scripts/{name}
+plotting_scripts:
+  - plotting_mixed.py
+  - plotting_full.py
+
+models:
+  - NaiveSeasonal
+  - NaiveMean
+  - NaiveDrift
+  - VARIMA
+  - LSTM
+  - TiDE
+  - Chronos2_zeroshot
+  - Chronos2_fewshot
+  - TimesFM2p5_zeroshot
+  - TimesFM2p5_fewshot
+  - MajorityClass
+  - SeasonalClass
+  - FirstOrderMarkov
+  - Hybrid_LSTM_Markov
+  - Hybrid_Naive_Markov
+
+datasets:
+  m5:
+    file: demokritos/m5_ca1.csv
+    time: date
+    limit: 5000
+    columns:
+      sales_total: num
+      sales_household: num
+      sales_hobbies: num
+      sales_foods: num
+      wm_yr_wk: num
+      wday: num
+      month: num
+      weekday: cat
+      event_name_1: cat
+      event_type_1: cat
+      event_name_2: cat
+      event_type_2: cat
+      snap_CA: cat
+      snap_TX: cat
+      snap_WI: cat
+    targets: [sales_total, sales_foods, event_type_1, snap_CA]
+  m5_tx1:
+    file: demokritos/m5_tx1.csv
+    time: date
+    limit: 5000
+    columns:
+      sales_total: num
+      sales_household: num
+      sales_hobbies: num
+      sales_foods: num
+      wm_yr_wk: num
+      wday: num
+      month: num
+      weekday: cat
+      event_name_1: cat
+      event_type_1: cat
+      event_name_2: cat
+      event_type_2: cat
+      snap_CA: cat
+      snap_TX: cat
+      snap_WI: cat
+    targets: [sales_total, sales_foods, event_type_1, snap_TX]
+  brest_dynamic:
+    file: demokritos/brest_dynamic.csv
+    time: date
+    limit: 5000
+    columns:
+      lon: num
+      lat: num
+      speedoverground: num
+      courseoverground: num
+      navigationalstatus: cat
+    targets: [lon, lat, speedoverground, courseoverground, navigationalstatus]
+  brest_dynamic2:
+    file: demokritos/brest_dynamic2.csv
+    time: date
+    limit: 5000
+    columns:
+      lon: num
+      lat: num
+      speedoverground: num
+      courseoverground: num
+      rateofturn: num
+      trueheading: num
+      navigationalstatus: cat
+    targets: [lon, lat, speedoverground, courseoverground, navigationalstatus]
+  brest_sar:
+    file: demokritos/brest_sar.csv
+    time: date
+    limit: 5000
+    columns:
+      altitude: num
+      speedoverground: num
+      courseoverground: num
+      lon: num
+      lat: num
+  brest_synopses:
+    file: demokritos/brest_synopses.csv
+    time: date
+    limit: 5000
+    columns:
+      longitude: num
+      latitude: num
+      speed: num
+      heading: num
+      turn: num
+      course: num
+      annotation: cat
+    targets: [longitude, latitude, speed, course, annotation]
+  brest_synopses2:
+    file: demokritos/brest_synopses2.csv
+    time: date
+    limit: 5000
+    columns:
+      longitude: num
+      latitude: num
+      speed: num
+      heading: num
+      turn: num
+      course: num
+      annotation: cat
+    targets: [longitude, latitude, speed, course, annotation]
