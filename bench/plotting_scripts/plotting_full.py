@@ -6,9 +6,6 @@ import matplotlib
 matplotlib.use("Agg") # save files
 import matplotlib.pyplot as plt
 
-# One panel per target, showing the full 1..h trajectory of (roughly non-overlapping)
-# backtest windows instead of just the h-point. Works for numeric and categorical targets.
-
 FORECAST_COLOR = "C1"
 SHOW_POINTS = 200 # how many of the last points to show, keeps the trajectories visible
 

@@ -19,6 +19,7 @@ table_scripts:
   - mixed_table.py
   - horizons_table.py
   - horizons_plot.py
+  - horizons_per_col_plot.py
 
 plotting_scripts:
   - plotting_mixed.py

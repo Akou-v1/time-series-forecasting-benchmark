@@ -42,7 +42,6 @@ ARIMA_1:
     d: 0
     q: 0
 
-
 Theta:
   class: Theta
   kind: statistical
@@ -137,7 +136,7 @@ TimesFM2p5_fewshot:
     input_chunk_length: 50
     enable_finetuning: true # unfreeze the weights
 
-# Categorical baselines (consume integer codes, no embedding)
+# Categorical baselines (takesss integer codes, no embedding)
 MajorityClass:
   class: MajorityClass
   kind: categorical
@@ -184,16 +183,14 @@ Cat_MV_Test:
   params:
     K: 1
 
-# native mixed: numeric channels + raw cat codes in one series, one model.
-# no kind: - its handler is handle_NumCat_MV_Test (found by class name)
+# native mixed: numeric channels + raw cat codes in one series, one model
+# handler: handle_NumCat_MV_Test
 NumCat_MV_Test:
   class: NumCat_MV_Test
   type_supports: [numerical, categorical]
   params: {}
 
-# Hybrid (hybrid: true): numeric channels go to components.numeric, categorical
-# channels (raw integer codes) to components.categorical, forecasts merged.
-# components reference other entries in this file (no nested hybrids).
+# Hybrid Demos
 Hybrid_LSTM_Markov:
   hybrid: true
   components:

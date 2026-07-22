@@ -17,10 +17,12 @@ metrics:
   - F1iw
   - MCC
 
+# in table_scripts/{name}
 table_scripts:
   - mixed_table.py
   - horizons_table.py
   - horizons_plot.py
+  - horizons_per_col_plot.py
 
 # in plotting_scripts/{name}
 plotting_scripts:

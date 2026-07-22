@@ -66,8 +66,7 @@ def _forecast(model, series, split, horizon, stride, opts):
     per_component_fc = []
     for c in range(series.n_components):
         component = series.univariate_component(c)
-        # fresh copy per component: train-once models must not carry weights
-        # from one component into the next (same reason models rebuild per horizon)
+        # fresh copy per component (deepcopy) so they don't carry trained weights from other models 
         per_component_fc.append(handler(copy.deepcopy(model), component, split, horizon, stride, opts))
 
     n_windows = len(per_component_fc[0])
@@ -286,6 +285,55 @@ def score(fc, groups, actual, ts_metadata, metric_specs):
     return results, per_step
 
 
+# raw forecasts dump-----------------------------
+FC_COLUMNS = ["dataset", "model", "run_id", "horizon", "target", "target_type",
+              "window", "origin_idx",
+              "y_true", "y_pred", "y_true_full", "y_pred_full",
+              "y_true_code", "y_pred_code", "y_true_code_full", "y_pred_code_full"]
+
+
+def _label(classes, code):
+    """Integer code -> class label, or "" if the code is out of range."""
+    return classes[code] if 0 <= code < len(classes) else ""
+
+
+def raw_forecasts(fc, groups, actual, meta, scored):
+    """Makes forecasts.csv, raw forecasts for 1..h and h value"""
+    rows = []
+    for window_idx, window in enumerate(fc):
+        pred = window.values()
+        true = actual.slice_intersect(window).values()
+        origin_idx = int(window.start_time()) - 1 # last observed point before the window
+
+        for name, group in groups.items():
+            if name not in scored: # skip context ("extra") channels
+                continue
+            base = {**meta, "target": name, "window": window_idx, "origin_idx": origin_idx}
+
+            if group["type"] == "num":
+                col = group["cols"][0]
+                y_pred_full = pred[:, col].tolist()
+                y_true_full = true[:, col].tolist()
+                rows.append({**base, "target_type": "num",
+                             "y_pred": y_pred_full[-1], "y_true": y_true_full[-1],
+                             "y_pred_full": json.dumps(y_pred_full),
+                             "y_true_full": json.dumps(y_true_full)})
+            else: # "cat" (one-hot block) or "catcode" (raw code channel)
+                classes = group["classes"]
+                pred_codes = [int(c) for c in _decode_codes(pred, group)]
+                true_codes = [int(c) for c in _decode_codes(true, group)]
+                pred_labels = [_label(classes, c) for c in pred_codes]
+                true_labels = [_label(classes, c) for c in true_codes]
+                rows.append({**base, "target_type": "cat",
+                             "y_pred": pred_labels[-1], "y_true": true_labels[-1],
+                             "y_pred_code": pred_codes[-1], "y_true_code": true_codes[-1],
+                             "y_pred_full": json.dumps(pred_labels),
+                             "y_true_full": json.dumps(true_labels),
+                             "y_pred_code_full": json.dumps(pred_codes),
+                             "y_true_code_full": json.dumps(true_codes)})
+    return rows
+
+
 def covered_pairs(type_supports, encode_categorical, ts_metadata, metric_specs):
     """
     (target, metric, target_type, direction) pairs a model produces.
@@ -375,9 +423,11 @@ def main():
     horizons = cfg["horizons"]
     stride = cfg.get("stride", 1)
     plot_horizon = horizons[0] # plot only for the first horizon (TODO maybe change)
-    plots_dir = os.path.join(run_dir, "plots") 
+    plots_dir = os.path.join(run_dir, "plots")
+    save_fc = cfg.get("save_forecasts", False) # dump raw historical forecasts -> forecasts.csv
 
     log_rows = []
+    fc_rows = []
     for ds_name, bench_ts in datasets.items():
         series = bench_ts.series
         ts_metadata = bench_ts.ts_metadata
@@ -462,6 +512,13 @@ def main():
                         for tn, mn, *_ in pairs[:4])
                     print(f"  {m_name:22s} h={h:<3d} {shown}  ({seconds:.1f}s)")
 
+                    # raw forecasts dump: one row per (target, window), scored targets only
+                    if save_fc and fc:
+                        scored = {t.name for t in ts_metadata.targets if t.role == "target"}
+                        fc_meta = {"dataset": ds_name, "model": m_name,
+                                   "run_id": os.path.basename(run_dir), "horizon": h}
+                        fc_rows.extend(raw_forecasts(fc, groups, actual, fc_meta, scored))
+
                     # plots: every plotting script from the config, on the scored targets only
                     if h == plot_horizon and fc and plot_scripts:
                         target_names = {t.name for t in ts_metadata.targets if t.role == "target"}
@@ -501,6 +558,11 @@ def main():
                    "values_per_step"]
     results = pd.DataFrame(log_rows, columns=log_columns)
     results.to_csv(os.path.join(run_dir, "runs_log.csv"), index=False)
+
+    if save_fc:
+        forecasts = pd.DataFrame(fc_rows, columns=FC_COLUMNS)
+        forecasts.to_csv(os.path.join(run_dir, "forecasts.csv"), index=False)
+        print(f"Saved {len(forecasts)} forecast rows to forecasts.csv")
 
     run_table_scripts(run_dir, cfg.get("table_scripts"))
     print(f"\nSaved to {run_dir}/ (run_config.yaml, runs_log.csv, plots/ + table outputs)")

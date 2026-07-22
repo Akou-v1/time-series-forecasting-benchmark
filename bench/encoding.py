@@ -1,7 +1,7 @@
 import numpy as np
 from darts import TimeSeries
 
-# One-hot encoding (for now TODO)
+# One-hot encoding (only encoding for now - TODO)
 def encode(series, ts_metadata):
     """Return (wide_series, groups). Categorical channels -> one-hot | numerics unchanged"""
     vals = series.values()

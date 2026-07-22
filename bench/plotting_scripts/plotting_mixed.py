@@ -6,9 +6,6 @@ import matplotlib
 matplotlib.use("Agg") # save files
 import matplotlib.pyplot as plt
 
-# One panel per target. Numeric -> actual line + the h-point of each backtest window.
-# Categorical -> actual class timeline + green/red dots for correct/wrong predictions.
-
 FORECAST_COLOR = "C1"
 CONTEXT_POINTS = 30 # points shown before the backtest region starts
 
