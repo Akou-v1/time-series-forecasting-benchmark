@@ -1,0 +1,56 @@
+run_name: simple_test
+data_dir: ../data
+seed: 1
+split: 0.8
+stride: 8
+horizons:
+- 10
+use_gpu: false
+n_epochs: 1
+metrics:
+- MASE
+- sMAPE
+- accuracy
+- F1
+- MCC
+table_scripts:
+- mixed_table.py
+- horizons_table.py
+- horizons_plot.py
+plotting_scripts:
+- plotting_mixed.py
+- plotting_full.py
+models:
+- NaiveSeasonal
+- NaiveMean
+- NaiveDrift
+- TiDE
+- Chronos2_zeroshot
+- MajorityClass
+- FirstOrderMarkov
+- Num_MV_Test
+- NumEnc_MV_Test
+- Cat_MV_Test
+- NumCat_MV_Test
+- Hybrid_Naive_Markov
+datasets:
+  bike:
+    file: real_mixed/bike.csv
+    time: date
+    limit: 1000
+    columns:
+      count: num
+      temp: num
+      season: cat
+      weather: cat
+      workingday: cat
+    targets:
+    - count
+    - temp
+    - season
+    - weather
+timestamp: '2026-07-21T10:29:54'
+config_files:
+  config: /home/akou/Documents/Demokritos/time-series-forecasting-benchmark/bench/configs/simple_test_config.yaml
+  methods_config: /home/akou/Documents/Demokritos/time-series-forecasting-benchmark/bench/configs/methods_config.yaml
+  metrics_config: /home/akou/Documents/Demokritos/time-series-forecasting-benchmark/bench/configs/metrics_config.yaml

@@ -3,4 +3,6 @@ __pycache__/
 runs/
 datasets/
 probabilistic_test/
-data/demokritos
+data/demokritos/
+data/real1/
+data/real_mixed/

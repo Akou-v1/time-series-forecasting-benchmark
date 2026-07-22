@@ -20,6 +20,7 @@ metrics:
 table_scripts:
   - mixed_table.py
   - horizons_table.py
+  - horizons_plot.py
 
 # in plotting_scripts/{name}
 plotting_scripts:
@@ -47,7 +48,7 @@ datasets:
   m5:
     file: demokritos/m5_ca1.csv
     time: date
-    limit: 5000
+    limit: 3000
     columns:
       sales_total: num
       sales_household: num
@@ -68,7 +69,7 @@ datasets:
   m5_tx1:
     file: demokritos/m5_tx1.csv
     time: date
-    limit: 5000
+    limit: 3000
     columns:
       sales_total: num
       sales_household: num
@@ -89,7 +90,7 @@ datasets:
   brest_dynamic:
     file: demokritos/brest_dynamic.csv
     time: date
-    limit: 5000
+    limit: 3000
     columns:
       lon: num
       lat: num
@@ -100,7 +101,7 @@ datasets:
   brest_dynamic2:
     file: demokritos/brest_dynamic2.csv
     time: date
-    limit: 5000
+    limit: 3000
     columns:
       lon: num
       lat: num
@@ -113,7 +114,7 @@ datasets:
   brest_sar:
     file: demokritos/brest_sar.csv
     time: date
-    limit: 5000
+    limit: 3000
     columns:
       altitude: num
       speedoverground: num
@@ -123,7 +124,7 @@ datasets:
   brest_synopses:
     file: demokritos/brest_synopses.csv
     time: date
-    limit: 5000
+    limit: 3000
     columns:
       longitude: num
       latitude: num
@@ -136,7 +137,7 @@ datasets:
   brest_synopses2:
     file: demokritos/brest_synopses2.csv
     time: date
-    limit: 5000
+    limit: 3000
     columns:
       longitude: num
       latitude: num

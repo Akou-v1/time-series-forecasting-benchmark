@@ -198,47 +198,71 @@ def _decode_codes(values, group):
     return np.rint(values[:, group["cols"][0]]).astype(int) # catcode -> round
 
 
+def _num_metric(fn, actual_uni, pred_ts, insample, needs_insample, params):
+    """One numeric metric call (over pred_ts, whatever its length), nan on failure."""
+    try:
+        if needs_insample:
+            return float(fn(actual_uni, pred_ts, insample, **params))
+        return float(fn(actual_uni, pred_ts, **params))
+    except Exception:
+        return np.nan
+
+
 def score(fc, groups, actual, ts_metadata, metric_specs):
-    """Returns {(target, metric): value}
+    """Returns (results, per_step):
+      results   {(target, metric): value}     - aggregate over the whole horizon
+      per_step  {(target, metric): [v1..vh]}  - the metric at each lead time 1..h
     num: per-window darts metric averaged over windows
-    cat: predicted/actual codes pooled across all windows
+    cat: predicted/actual codes pooled across windows
     """
-    results = {}
+    results, per_step = {}, {}
     # only score role="target" columns ("extra" ones are context, still in groups)
     scored = {t.name for t in ts_metadata.targets if t.role == "target"}
     num_targets = [n for n, g in groups.items() if g["type"] == "num" and n in scored]
     cat_targets = [n for n, g in groups.items() if g["type"] in ("cat", "catcode") and n in scored]
+    h = len(fc[0]) if fc else 0
 
-    num_vals = {n: {} for n in num_targets}
+    num_vals = {n: {} for n in num_targets} # metric -> [per-window aggregate]
+    num_step = {n: {} for n in num_targets} # metric -> [ [per-window] * h ]
     cat_true = {n: [] for n in cat_targets}
     cat_pred = {n: [] for n in cat_targets}
+    cat_true_step = {n: [[] for _ in range(h)] for n in cat_targets}
+    cat_pred_step = {n: [[] for _ in range(h)] for n in cat_targets}
 
     for w in fc:
         wv = w.values()
         av = actual.slice_intersect(w).values()
         for n in cat_targets:
-            cat_pred[n].extend(_decode_codes(wv, groups[n]).tolist())
-            cat_true[n].extend(_decode_codes(av, groups[n]).tolist())
+            pc, tc = _decode_codes(wv, groups[n]), _decode_codes(av, groups[n])
+            cat_pred[n].extend(pc.tolist())
+            cat_true[n].extend(tc.tolist())
+            for k in range(h):
+                cat_pred_step[n][k].append(int(pc[k]))
+                cat_true_step[n][k].append(int(tc[k]))
         for n in num_targets:
             col = groups[n]["cols"][0]
             pred_ts = w.univariate_component(col)
             actual_uni = actual.univariate_component(col)
+            insample = actual_uni[: int(pred_ts.start_time())]
             for mname, fn, applies, needs_insample, direction, params in metric_specs:
                 if applies != "numeric":
                     continue
-                try:
-                    if needs_insample:
-                        insample = actual_uni[: int(pred_ts.start_time())]
-                        val = float(fn(actual_uni, pred_ts, insample, **params))
-                    else:
-                        val = float(fn(actual_uni, pred_ts, **params))
-                except Exception:
-                    val = np.nan
-                num_vals[n].setdefault(mname, []).append(val)
+                # aggregate: metric over the whole window
+                num_vals[n].setdefault(mname, []).append(
+                    _num_metric(fn, actual_uni, pred_ts, insample, needs_insample, params))
+                # per step k: metric at that single forecast point (marginal).
+                # in-sample metrics (MASE) need the in-sample up to that point (darts contiguity)
+                steps = num_step[n].setdefault(mname, [[] for _ in range(h)])
+                for k in range(h):
+                    pk = pred_ts[k:k + 1]
+                    ins_k = actual_uni[: int(pk.start_time())] if needs_insample else insample
+                    steps[k].append(_num_metric(fn, actual_uni, pk, ins_k, needs_insample, params))
 
     for n in num_targets:
         for mname, vals in num_vals[n].items():
             results[(n, mname)] = float(np.nanmean(vals)) if vals else float("nan")
+            per_step[(n, mname)] = [float(np.nanmean(s)) if s else float("nan")
+                                    for s in num_step[n][mname]]
 
     for n in cat_targets:
         yt, yp = np.array(cat_true[n]), np.array(cat_pred[n])
@@ -249,7 +273,17 @@ def score(fc, groups, actual, ts_metadata, metric_specs):
                 results[(n, mname)] = float(fn(yt, yp, **params))
             except Exception:
                 results[(n, mname)] = float("nan")
-    return results
+            # per step: metric pooled at each lead time
+            step_vals = []
+            for k in range(h):
+                try:
+                    step_vals.append(float(fn(np.array(cat_true_step[n][k]),
+                                              np.array(cat_pred_step[n][k]), **params)))
+                except Exception:
+                    step_vals.append(float("nan"))
+            per_step[(n, mname)] = step_vals
+
+    return results, per_step
 
 
 def covered_pairs(type_supports, encode_categorical, ts_metadata, metric_specs):
@@ -393,12 +427,13 @@ def main():
                     if res is None:
                         continue
                     fc, groups, actual = res
-                    metric_results = score(fc, groups, actual, ts_metadata, metric_specs)
+                    metric_results, per_step_results = score(fc, groups, actual, ts_metadata, metric_specs)
                     seconds = time.perf_counter() - t0
                     status, error_msg, n_windows = "ok", "", len(fc)
                 except Exception as e:
                     seconds = time.perf_counter() - t0
-                    status, error_msg, n_windows, metric_results = "failed", str(e), 0, {}
+                    status, error_msg, n_windows = "failed", str(e), 0
+                    metric_results, per_step_results = {}, {}
                     print(f"  {m_name:22s} h={h:<3d} FAILED: {e}")
 
                 row = {**meta,
@@ -412,13 +447,14 @@ def main():
                 evaluated = {t.name for t in ts_metadata.targets if t.evaluate}
 
                 for tname, mname, ttype, direction in pairs:
-                    log_rows.append({**row, 
-                                     "target": tname, 
+                    log_rows.append({**row,
+                                     "target": tname,
                                      "target_type": ttype,
-                                     "metric": mname, 
+                                     "metric": mname,
                                      "direction": direction,
                                      "evaluated": tname in evaluated,
-                                     "value": metric_results.get((tname, mname), np.nan)})
+                                     "value": metric_results.get((tname, mname), np.nan),
+                                     "values_per_step": json.dumps(per_step_results.get((tname, mname), []))})
 
                 if status == "ok":
                     shown = "  ".join(
@@ -461,7 +497,8 @@ def main():
                    "metric",
                    "direction",
                    "evaluated",
-                   "value"]
+                   "value",
+                   "values_per_step"]
     results = pd.DataFrame(log_rows, columns=log_columns)
     results.to_csv(os.path.join(run_dir, "runs_log.csv"), index=False)
 

@@ -20,6 +20,7 @@ metrics:
 table_scripts:
   - mixed_table.py
   - horizons_table.py
+  - horizons_plot.py
 
 # in plotting_scripts/{name}
 plotting_scripts:
@@ -51,5 +52,4 @@ datasets:
       season: cat
       weather: cat
       workingday: cat
-    # temp/season/workingday stay in the series as context but are not scored
     targets: [count, temp, season, weather]
